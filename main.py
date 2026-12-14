@@ -1,0 +1,97 @@
+from contextlib import asynccontextmanager
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Path, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from database import Base, Conversion, engine
+from rates import RateServiceError, fetch_quote
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    try:
+        yield
+    finally:
+        engine.dispose()
+
+
+app = FastAPI(
+    title="Конвертер валют в рубли",
+    description="Расчёт по последнему опубликованному курсу Банка России и история расчётов.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
+class ConversionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    currency: Literal["USD", "EUR", "CNY", "JPY"] = Field(examples=["JPY"])
+    amount: Decimal = Field(gt=0, max_digits=10, decimal_places=2, examples=["250.00"])
+
+
+class ConversionResult(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    amount: Decimal
+    currency: str
+    rate_date: date = Field(description="Дата курса в публикации Банка России")
+    nominal: int = Field(description="Количество единиц валюты в котировке")
+    rate_rub: Decimal = Field(description="Курс в рублях за весь номинал")
+    total_rub: Decimal = Field(description="Итог в рублях с округлением до копеек")
+
+
+@app.post(
+    "/conversions",
+    status_code=201,
+    summary="Пересчитать сумму в рубли",
+    responses={502: {"description": "Не удалось получить котировку"}},
+)
+def create_conversion(request: ConversionRequest) -> ConversionResult:
+    try:
+        quote = fetch_quote(request.currency)
+    except RateServiceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+    row = Conversion(
+        currency=request.currency,
+        amount=request.amount,
+        rate_date=quote.rate_date,
+        nominal=quote.nominal,
+        rate_rub=quote.rate_rub,
+        total_rub=quote.convert(request.amount),
+    )
+    with Session(engine) as session:
+        session.add(row)
+        session.commit()
+        return ConversionResult.model_validate(row)
+
+
+@app.get("/conversions", summary="Посмотреть историю, начиная с последних расчётов")
+def list_conversions(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ConversionResult]:
+    statement = select(Conversion).order_by(Conversion.id.desc()).offset(offset).limit(limit)
+    with Session(engine) as session:
+        return [ConversionResult.model_validate(row) for row in session.scalars(statement)]
+
+
+@app.get(
+    "/conversions/{conversion_id}",
+    summary="Получить сохранённый расчёт",
+    responses={404: {"description": "Расчёт не найден"}},
+)
+def get_conversion(conversion_id: Annotated[int, Path(ge=1)]) -> ConversionResult:
+    with Session(engine) as session:
+        row = session.get(Conversion, conversion_id)
+        if row is None:
+            raise HTTPException(404, "Расчёт не найден.")
+        return ConversionResult.model_validate(row)
