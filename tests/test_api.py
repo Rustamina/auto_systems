@@ -77,6 +77,30 @@ def test_health_checks_database(client):
     import main
 
     assert client.get("/health").json() == {"status": "ok"}
+    assert "converter_database_up 1.0" in client.get("/metrics").text
     with main.engine.begin() as connection:
         connection.execute(text("DROP TABLE conversions"))
     assert client.get("/health").status_code == 503
+    assert "converter_database_up 0.0" in client.get("/metrics").text
+
+
+def test_metrics_group_ids_and_exclude_health_checks(client):
+    from prometheus_client.parser import text_string_to_metric_families
+
+    def counters():
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/plain")
+        return {
+            (sample.labels["route"], sample.labels["status"]): sample.value
+            for family in text_string_to_metric_families(response.text)
+            for sample in family.samples
+            if sample.name == "converter_requests_total" and sample.labels["method"] == "GET"
+        }
+
+    before = counters()
+    client.get("/health")
+    client.get("/conversions/9001")
+    client.get("/conversions/9002")
+    key = ("/conversions/{conversion_id}", "4xx")
+    assert counters() == {**before, key: before.get(key, 0) + 2}

@@ -1,5 +1,6 @@
 fastapi==0.166.0
 httpx==0.29.0
+prometheus-client==0.26.0
 psycopg[binary]==3.3.10
 pydantic==2.14.4
 SQLAlchemy==2.0.59

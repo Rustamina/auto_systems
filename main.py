@@ -3,13 +3,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import FastAPI, HTTPException, Path, Query, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import Base, Conversion, engine
+from metrics import DATABASE_UP, observe_conversion
 from rates import RateServiceError, fetch_quote
 
 
@@ -28,6 +30,12 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+app.middleware("http")(observe_conversion)
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 class ConversionRequest(BaseModel):
@@ -59,7 +67,9 @@ def health() -> dict[str, str]:
         with Session(engine) as session:
             session.execute(select(Conversion.id).limit(1))
     except SQLAlchemyError as exc:
+        DATABASE_UP.set(0)
         raise HTTPException(503, "База данных недоступна.") from exc
+    DATABASE_UP.set(1)
     return {"status": "ok"}
 
 

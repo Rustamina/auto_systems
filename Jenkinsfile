@@ -19,6 +19,8 @@ pipeline {
                         script {
                             def revision = checkout scm
                             env.API_IMAGE = "auto-systems-api:${revision.GIT_COMMIT}"
+                            def configId = sh(script: 'git rev-parse HEAD:monitoring', returnStdout: true).trim()
+                            env.MONITORING_VOLUME = "auto_systems_monitoring_${configId}"
                         }
                     }
                 }
@@ -47,7 +49,7 @@ pipeline {
                             docker save --output image.tar "$API_IMAGE"
                             sha256sum image.tar > image.tar.sha256
                         '''
-                        stash name: 'release', includes: 'image.tar,image.tar.sha256,docker-compose.yml,ci/deploy.sh'
+                        stash name: 'release', includes: 'image.tar,image.tar.sha256,docker-compose.yml,ci/deploy.sh,monitoring/**'
                     }
                 }
             }

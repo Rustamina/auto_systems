@@ -3,12 +3,21 @@ set -eu
 
 : "${API_IMAGE:?Missing image tag}"
 : "${APP_ENV:?Missing Compose environment file}"
+: "${MONITORING_VOLUME:?Missing monitoring configuration version}"
+
+# The Jenkins workspace is temporary and lives inside the deployment agent.
+export MONITORING_SOURCE=monitoring_config
+tar --mode='u=rwX,go=rX' -C monitoring -cf monitoring.tar .
+docker run --rm -i --user 0:0 --entrypoint tar \
+    -v "$MONITORING_VOLUME:/config" "$API_IMAGE" -xf - -C /config < monitoring.tar
 
 compose() {
     docker compose --project-name auto_systems --env-file "$APP_ENV" "$@"
 }
 
 expected=$(docker image inspect --format '{{.Id}}' "$API_IMAGE")
+compose pull --policy missing prometheus grafana
+compose up -d --no-build --pull never --wait --wait-timeout 120 prometheus grafana
 current=$(compose ps -q api)
 if [ -n "$current" ]; then
     previous=$(docker inspect --format '{{.Image}}' "$current")

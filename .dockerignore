@@ -1,5 +1,6 @@
 *
 !requirements.txt
 !main.py
+!metrics.py
 !database.py
 !rates.py
