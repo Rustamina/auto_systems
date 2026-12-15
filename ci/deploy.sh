@@ -17,7 +17,8 @@ fi
 check_release() {
     actual=$(docker inspect --format '{{.Image}}' "$(compose ps -q api)") || return 1
     [ "$actual" = "$expected" ] || return 1
-    curl --fail --silent --show-error --max-time 10 http://host.docker.internal:8000/health
+    curl --fail --silent --show-error --max-time 10 --write-out ' (HTTP %{http_code})\n' \
+        http://host.docker.internal:8000/health
 }
 
 if compose up -d --no-build --pull never --wait --wait-timeout 90 api && check_release; then

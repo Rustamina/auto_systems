@@ -21,6 +21,33 @@ docker compose ps
 
 Откройте [Swagger UI](http://127.0.0.1:8000/docs) или [схему OpenAPI](http://127.0.0.1:8000/openapi.json). Для остановки выполните `docker compose down`. История хранится в томе `pgdata` и доступна после повторного запуска.
 
+## Проверки и автоматический деплой
+
+Для локальной проверки в виртуальном окружении Python 3.13 выполните следующие команды.
+
+```sh
+python -m pip install -r requirements-dev.txt
+ruff check .
+python -m pytest -q
+```
+
+Автотесты используют временную базу SQLite и подменяют ответы Банка России. После деплоя Jenkins проверяет доступность рабочей таблицы в PostgreSQL через [GET /health](http://127.0.0.1:8000/health).
+
+[Задание auto-systems](http://localhost:8080/job/auto-systems/) раз в минуту проверяет ветку `main`. Этапы описаны в [Jenkinsfile](Jenkinsfile).
+
+1. Агент `auto-build` в Ubuntu запускает Ruff и pytest. Ошибка останавливает сборку. Результаты pytest доступны в отчёте Jenkins.
+2. Агент собирает Docker-образ с тегом по хешу коммита и сохраняет его через `docker save`. Jenkins передаёт архив, контрольную сумму и файлы деплоя через `stash` и `unstash`.
+3. Агент `mac-deploy` сверяет SHA-256, загружает образ через `docker load` и запускает Compose с `--no-build`. Скрипт [ci/deploy.sh](ci/deploy.sh) сверяет идентификатор запущенного образа и проверяет `/health`. При ошибке запуска или проверки скрипт пытается вернуть предыдущий образ API.
+
+Чтобы возобновить работу настроенного стенда после остановки, запустите Docker Desktop и выполните команды из корня проекта.
+
+```sh
+multipass start auto-build
+docker compose -f compose.jenkins.yml up -d --build
+```
+
+Контроллер хранит настройки в томе `jenkins_home`. Агент `mac-deploy` подключается через WebSocket с локальным секретом `.jenkins/mac-deploy.secret` и управляет Docker Desktop через сокет Docker. Для деплоя используется копия `.env` в Jenkins Credentials типа **Secret file** с идентификатором `auto-systems-env`. При смене параметров базы обновите и эту копию.
+
 ## Пример расчёта
 
 Чтобы узнать стоимость 250 иен, выполните запрос в терминале.
