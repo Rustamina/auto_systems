@@ -5,7 +5,6 @@ from decimal import Decimal
 from sqlalchemy import URL, Numeric, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-
 database_url = os.getenv("DATABASE_URL") or URL.create(
     "postgresql+psycopg",
     username=os.environ["POSTGRES_USER"],

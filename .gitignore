@@ -3,3 +3,6 @@ __pycache__/
 *.sqlite3
 *.sqlite3-*
 .env
+.jenkins/
+.ruff_cache/
+.pytest_cache/

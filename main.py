@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import Base, Conversion, engine
@@ -46,6 +47,20 @@ class ConversionResult(BaseModel):
     nominal: int = Field(description="Количество единиц валюты в котировке")
     rate_rub: Decimal = Field(description="Курс в рублях за весь номинал")
     total_rub: Decimal = Field(description="Итог в рублях с округлением до копеек")
+
+
+@app.get(
+    "/health",
+    summary="Проверить доступность API и таблицы расчётов",
+    responses={503: {"description": "База данных недоступна"}},
+)
+def health() -> dict[str, str]:
+    try:
+        with Session(engine) as session:
+            session.execute(select(Conversion.id).limit(1))
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "База данных недоступна.") from exc
+    return {"status": "ok"}
 
 
 @app.post(

@@ -5,7 +5,6 @@ from xml.etree import ElementTree
 
 import httpx
 
-
 CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 
 
